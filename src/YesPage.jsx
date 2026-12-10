@@ -206,15 +206,42 @@ const HERO_PHOTOS = MOMENTS.filter((moment) => moment.kind === "photo");
 const AUDIO_TRACKS = [
   {
     id: "song-one",
-    title: "Our song",
-    note: "Add a song or voice note to make this page yours.",
-    src: "",
+    title: "Music for Vicky",
+    note: "A little song made just for you.",
+    src: `${MEDIA_PATH}/music-for-vicky.mp3`,
   },
   {
     id: "song-two",
-    title: "A little voice note",
-    note: "Add another audio file whenever you're ready.",
-    src: "",
+    title: "Just between us",
+    note: "Some things are easier to say than sing.",
+    src: `${MEDIA_PATH}/vicky-voice-note.mp3`,
+  },
+];
+
+const TOUR_STEPS = [
+  {
+    id: "welcome",
+    title: "A little world, just for you",
+    description: "There are memories, a song, and one last thing I saved for you. Shall we take a look together?",
+    target: ".yes-hero",
+  },
+  {
+    id: "memories",
+    title: "The moments we keep",
+    description: "Here are the photos and little clips. Pick a filter or tap any card to open a memory.",
+    target: "#moments",
+  },
+  {
+    id: "song",
+    title: "A song to stay with you",
+    description: "This is your song. It will soften when the voice note plays.",
+    target: ".audio-card--1",
+  },
+  {
+    id: "voice-note",
+    title: "Something just between us",
+    description: "A few words I saved just for you. Tap play when you’re ready.",
+    target: ".audio-card--2",
   },
 ];
 
@@ -365,10 +392,77 @@ const MomentCard = forwardRef(function MomentCard({ moment, onOpen }, ref) {
   );
 });
 
-function AudioCard({ track, index }) {
+function AudioCard({ track, index, sharedAudio, backgroundAudio, isTourStop }) {
+  const isVoiceNote = track.id === "song-two";
+  const sharedAudioContainerRef = useRef(null);
+  const voiceNoteRef = useRef(null);
+  const backgroundVolumeRef = useRef(null);
+  const hasSeenHeadphonePromptRef = useRef(false);
+  const [isHeadphonePromptOpen, setIsHeadphonePromptOpen] = useState(false);
+
+  function duckBackgroundAudio() {
+    if (!backgroundAudio || backgroundVolumeRef.current !== null) return;
+
+    backgroundVolumeRef.current = backgroundAudio.volume;
+    backgroundAudio.volume = Math.min(backgroundAudio.volume, 0.12);
+  }
+
+  function restoreBackgroundAudio() {
+    if (!backgroundAudio || backgroundVolumeRef.current === null) return;
+
+    backgroundAudio.volume = backgroundVolumeRef.current;
+    backgroundVolumeRef.current = null;
+  }
+
+  function handleVoiceNotePlay(event) {
+    if (!hasSeenHeadphonePromptRef.current) {
+      hasSeenHeadphonePromptRef.current = true;
+      event.currentTarget.pause();
+      setIsHeadphonePromptOpen(true);
+      return;
+    }
+
+    setIsHeadphonePromptOpen(false);
+    duckBackgroundAudio();
+  }
+
+  function continueVoiceNote() {
+    setIsHeadphonePromptOpen(false);
+    voiceNoteRef.current?.play().catch((error) => {
+      console.error("Unable to start the voice note.", error);
+    });
+  }
+
+  useEffect(() => {
+    if (!sharedAudio || !track.src || !sharedAudioContainerRef.current) {
+      return undefined;
+    }
+
+    sharedAudio.controls = true;
+    sharedAudio.className = "audio-card__player";
+    sharedAudio.setAttribute("aria-label", track.title);
+    sharedAudioContainerRef.current.appendChild(sharedAudio);
+    sharedAudio.play().catch((error) => {
+      console.error("Unable to continue the shared music player.", error);
+    });
+
+    return () => {
+      sharedAudio.controls = false;
+      sharedAudio.remove();
+    };
+  }, [sharedAudio, track.src, track.title]);
+
+  useEffect(() => {
+    const voiceNote = voiceNoteRef.current;
+    return () => {
+      if (voiceNote && !voiceNote.paused) voiceNote.pause();
+      restoreBackgroundAudio();
+    };
+  }, [backgroundAudio]);
+
   return (
     <m.article
-      className={`audio-card audio-card--${index + 1}`}
+      className={`audio-card audio-card--${index + 1}${isTourStop ? " tour-stop" : ""}`}
       variants={CARD_VARIANTS}
       whileHover={{ y: -5 }}
     >
@@ -395,19 +489,56 @@ function AudioCard({ track, index }) {
       </div>
 
       {track.src ? (
-        <audio
-          className="audio-card__player"
-          controls
-          preload="none"
-          src={track.src}
-        >
-          Your browser does not support audio playback.
-        </audio>
+        sharedAudio ? (
+          <div ref={sharedAudioContainerRef} />
+        ) : (
+          <audio
+            ref={isVoiceNote ? voiceNoteRef : null}
+            className="audio-card__player"
+            controls
+            preload="metadata"
+            src={track.src}
+            onPlay={isVoiceNote ? handleVoiceNotePlay : undefined}
+            onPause={isVoiceNote ? restoreBackgroundAudio : undefined}
+            onEnded={isVoiceNote ? restoreBackgroundAudio : undefined}
+            onError={isVoiceNote ? restoreBackgroundAudio : undefined}
+          >
+            Your browser does not support audio playback.
+          </audio>
+        )
       ) : (
         <p className="audio-card__placeholder">
-          Audio player placeholder · add a file to enable playback
+          {track.placeholder || "Audio player placeholder · add a file to enable playback"}
         </p>
       )}
+
+      <AnimatePresence>
+        {isHeadphonePromptOpen && (
+          <m.div
+            key="headphone-prompt"
+            className="audio-card__headphone-prompt"
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2 }}
+          >
+            <span className="audio-card__headphone-icon" aria-hidden="true">🎧</span>
+            <div className="audio-card__headphone-copy">
+              <p>Put on your headphones for this little secret—there are words I want you to hear clearly.</p>
+              <div className="audio-card__headphone-actions">
+                <button type="button" onClick={continueVoiceNote}>
+                  I&apos;m ready
+                </button>
+                <button type="button" onClick={continueVoiceNote}>
+                  Play anyway
+                </button>
+              </div>
+            </div>
+          </m.div>
+        )}
+      </AnimatePresence>
     </m.article>
   );
 }
@@ -504,17 +635,44 @@ function MomentDialog({
   );
 }
 
-function YesPage() {
+function YesPage({ sharedAudio }) {
   const [selectedMoment, setSelectedMoment] = useState(null);
   const [activeFilter, setActiveFilter] = useState("all");
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [fullscreenError, setFullscreenError] = useState("");
+  const [tourStepIndex, setTourStepIndex] = useState(null);
   const closeButtonRef = useRef(null);
   const fullscreenRef = useRef(null);
   const reduceMotion = useReducedMotion();
   const visibleMoments = MOMENTS.filter(
     (moment) => activeFilter === "all" || moment.kind === activeFilter,
   );
+  const activeTourStep =
+    tourStepIndex === null ? null : TOUR_STEPS[tourStepIndex];
+
+  function startTour() {
+    setTourStepIndex(0);
+  }
+
+  function showTourStep(index) {
+    if (index < 0 || index >= TOUR_STEPS.length) {
+      setTourStepIndex(null);
+      return;
+    }
+
+    setTourStepIndex(index);
+    window.requestAnimationFrame(() => {
+      const target = TOUR_STEPS[index].target;
+      document.querySelector(target)?.scrollIntoView({
+        behavior: reduceMotion ? "auto" : "smooth",
+        block: target.startsWith(".audio-card")
+          ? window.innerHeight <= 520
+            ? "end"
+            : "start"
+          : "center",
+      });
+    });
+  }
 
   useEffect(() => {
     if (!selectedMoment) return undefined;
@@ -610,15 +768,25 @@ function YesPage() {
               A little scrapbook of our photos, favorite clips, and everything
               that makes this feel like us.
             </p>
-            <a className="hero-scroll-link" href="#moments">
-              Explore our moments <span aria-hidden="true">↓</span>
-            </a>
+            <button
+              className="hero-scroll-link hero-scroll-link--tour"
+              type="button"
+              aria-controls="page-tour"
+              aria-expanded={tourStepIndex !== null}
+              onClick={startTour}
+            >
+              Show me around <span aria-hidden="true">✦</span>
+            </button>
           </div>
 
           <HeroPhotoStack reduceMotion={reduceMotion} />
         </m.header>
 
-        <section className="page-section" id="moments" aria-labelledby="moments-title">
+        <section
+          className={`page-section${activeTourStep?.target === "#moments" ? " tour-stop" : ""}`}
+          id="moments"
+          aria-labelledby="moments-title"
+        >
           <m.div
             className="section-heading"
             initial={{ opacity: 0, y: 18 }}
@@ -684,7 +852,11 @@ function YesPage() {
           </m.div>
         </section>
 
-        <section className="page-section audio-section" aria-labelledby="audio-title">
+        <section
+          className="page-section audio-section"
+          id="audio"
+          aria-labelledby="audio-title"
+        >
           <m.div
             className="section-heading"
             initial={{ opacity: 0, y: 18 }}
@@ -700,7 +872,7 @@ function YesPage() {
               <h2 id="audio-title">Songs that <span>feel like us.</span></h2>
             </div>
             <p className="section-heading__note">
-              Add songs, a voice note, or any sound you want to keep close.
+              One of these holds a little secret meant only for you. Tap it when you find it.
             </p>
           </m.div>
 
@@ -712,7 +884,14 @@ function YesPage() {
             viewport={{ once: true, amount: 0.2 }}
           >
             {AUDIO_TRACKS.map((track, index) => (
-              <AudioCard key={track.id} track={track} index={index} />
+              <AudioCard
+                key={track.id}
+                track={track}
+                index={index}
+                sharedAudio={index === 0 ? sharedAudio : null}
+                backgroundAudio={index === 1 ? sharedAudio : null}
+                isTourStop={activeTourStep?.target === `.audio-card--${index + 1}`}
+              />
             ))}
           </m.div>
         </section>
@@ -728,6 +907,79 @@ function YesPage() {
           <span aria-hidden="true">♡</span>
         </m.footer>
       </div>
+
+      <AnimatePresence>
+        {activeTourStep && (
+          <m.aside
+            key="page-tour"
+            className={`page-tour${activeTourStep.target.startsWith(".audio-card") ? " page-tour--audio-stop" : ""}`}
+            id="page-tour"
+            aria-label="A little tour of the page"
+            initial={{ opacity: 0, y: 20, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 16, scale: 0.96 }}
+            transition={{ type: "spring", stiffness: 280, damping: 26 }}
+          >
+            <div className="page-tour__topline">
+              <p className="page-tour__label">A LITTLE TOUR</p>
+              <button
+                className="page-tour__close"
+                type="button"
+                aria-label="Close tour"
+                onClick={() => setTourStepIndex(null)}
+              >
+                ×
+              </button>
+            </div>
+            <AnimatePresence mode="wait" initial={false}>
+              <m.div
+                key={activeTourStep.id}
+                className="page-tour__copy"
+                aria-live="polite"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: reduceMotion ? 0.12 : 0.2 }}
+              >
+                <h2>{activeTourStep.title}</h2>
+                <p>{activeTourStep.description}</p>
+              </m.div>
+            </AnimatePresence>
+            <div className="page-tour__footer">
+              <div className="page-tour__progress" aria-hidden="true">
+                {TOUR_STEPS.map((step, index) => (
+                  <span
+                    key={step.id}
+                    className={index === tourStepIndex ? "is-current" : ""}
+                  />
+                ))}
+              </div>
+              <span className="page-tour__count">
+                {tourStepIndex + 1} of {TOUR_STEPS.length}
+              </span>
+              <div className="page-tour__actions">
+                {tourStepIndex > 0 && (
+                  <button
+                    className="page-tour__button page-tour__button--back"
+                    type="button"
+                    onClick={() => showTourStep(tourStepIndex - 1)}
+                  >
+                    Back
+                  </button>
+                )}
+                <button
+                  className="page-tour__button page-tour__button--next"
+                  type="button"
+                  onClick={() => showTourStep(tourStepIndex + 1)}
+                >
+                  {tourStepIndex === TOUR_STEPS.length - 1 ? "Finish" : "Next stop"}
+                  {tourStepIndex < TOUR_STEPS.length - 1 && <span aria-hidden="true">→</span>}
+                </button>
+              </div>
+            </div>
+          </m.aside>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {selectedMoment && (

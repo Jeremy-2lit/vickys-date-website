@@ -15,8 +15,15 @@ const CARD_PADDING = 15;
 const ESCAPE_DISTANCE = 150;
 const RUN_TIME = 10;
 const MIN_TRANSITION_DURATION = 3000;
-// Set this to a file under public/media when the soundtrack is ready.
-const PORTAL_AUDIO_SRC = "";
+const TEASE_PROMPTS = [
+  "Aww, you can do better! 😉",
+  "Try and catch the key! 🔑",
+  "So close... give it another go! 💕",
+  "You're quick, but I'm quicker! 😄",
+  "One last chance, sweetheart! 💖",
+];
+const FINAL_TEASE_MESSAGE = "You can't get rid of me that easily 😂";
+const PORTAL_AUDIO_SRC = "/media/music-for-vicky.mp3";
 const DESTINATION_IMAGES = [
   "PHOTO-2026-11-21-07-27-02.jpg",
   "PHOTO-2026-11-21-07-27-04.jpg",
@@ -95,6 +102,11 @@ function App() {
   const buttonRef = useRef(null);
   const portalAudioRef = useRef(null);
   const shouldReduceMotion = useReducedMotion();
+  const promptIndex = Math.min(
+    Math.floor((RUN_TIME - timeLeft) / 2),
+    TEASE_PROMPTS.length - 1,
+  );
+  const teaseMessage = isYes ? FINAL_TEASE_MESSAGE : TEASE_PROMPTS[promptIndex];
 
   useEffect(() => {
     if (!destinationPage) return undefined;
@@ -191,7 +203,7 @@ function App() {
 
     if (isTransitioning) return;
 
-    primePortalAudio();
+    startPortalAudio();
     setIsTransitioning(true);
     setTransitionStage("typing");
     setTransitionError("");
@@ -224,30 +236,20 @@ function App() {
     }
   }
 
-  function primePortalAudio() {
-    if (!PORTAL_AUDIO_SRC) return;
+  function startPortalAudio() {
     if (!portalAudioRef.current) {
       portalAudioRef.current = new Audio(PORTAL_AUDIO_SRC);
       portalAudioRef.current.loop = true;
       portalAudioRef.current.preload = "auto";
     }
 
-    portalAudioRef.current.muted = true;
-    portalAudioRef.current.load();
     portalAudioRef.current.play().catch((error) => {
-      console.error("Unable to prepare the portal audio.", error);
+      console.error("Unable to start the portal audio.", error);
+      setTransitionError("The music couldn't start. You can try again.");
     });
   }
 
   function finishTransition() {
-    if (PORTAL_AUDIO_SRC) {
-      portalAudioRef.current.currentTime = 0;
-      portalAudioRef.current.muted = false;
-      portalAudioRef.current.play().catch((error) => {
-        console.error("Unable to start the portal audio.", error);
-      });
-    }
-
     window.history.pushState({}, "", new URL("./yes.html", window.location.href));
     document.title = "Our Little Moments ❤️";
     document
@@ -270,7 +272,7 @@ function App() {
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: shouldReduceMotion ? 0.2 : 0.85, ease: [0.22, 1, 0.36, 1] }}
           >
-            <DestinationPage />
+            <DestinationPage sharedAudio={portalAudioRef.current} />
           </m.div>
         </LazyMotion>
       </MotionConfig>
@@ -371,35 +373,36 @@ function App() {
 
               <p className="footer-text">Made with love, just for you.</p>
 
-              <AnimatePresence mode="wait" initial={false}>
-                {!isYes && (
-                  <m.p
-                    key="counter"
-                    className="attempt-counter"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                  >
-                    {timerStarted
-                      ? `Catch me if you can... ${timeLeft}s ⏳`
-                      : "A little question for you ❤️"}
-                  </m.p>
-                )}
-              </AnimatePresence>
         </m.main>
 
         <AnimatePresence>
-          {isYes && (
+          {(timerStarted || isYes) && (
             <m.div
-              key="tease-popup"
-              className="tease-popup"
+              key="dynamic-island"
+              className="dynamic-island"
               role="status"
+              aria-live="polite"
+              layout
               initial={{ opacity: 0, y: -24, scale: 0.86 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -16, scale: 0.9 }}
               transition={{ type: "spring", stiffness: 360, damping: 24 }}
             >
-              You can&apos;t get rid of me that easily 🌙😂
+              <span className="dynamic-island__indicator" aria-hidden="true">
+                ♥
+              </span>
+              <AnimatePresence mode="wait" initial={false}>
+                <m.span
+                  key={teaseMessage}
+                  className="dynamic-island__message"
+                  initial={{ opacity: 0, y: 7 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -7 }}
+                  transition={{ duration: shouldReduceMotion ? 0.12 : 0.22 }}
+                >
+                  {teaseMessage}
+                </m.span>
+              </AnimatePresence>
             </m.div>
           )}
         </AnimatePresence>
@@ -516,7 +519,10 @@ function App() {
                         type="button"
                         whileHover={shouldReduceMotion ? undefined : { scale: 1.04, y: -2 }}
                         whileTap={{ scale: 0.96 }}
-                        onClick={prepareDestination}
+                        onClick={() => {
+                          startPortalAudio();
+                          void prepareDestination();
+                        }}
                       >
                         Try loading again
                       </m.button>
